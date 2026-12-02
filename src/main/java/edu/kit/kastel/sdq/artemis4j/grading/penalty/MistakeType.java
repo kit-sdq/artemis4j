@@ -1,12 +1,21 @@
-/* Licensed under EPL-2.0 2024-2025. */
+/* Licensed under EPL-2.0 2024-2026. */
 package edu.kit.kastel.sdq.artemis4j.grading.penalty;
 
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.fasterxml.jackson.annotation.Nulls;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import de.firemage.autograder.api.DeclarationSelector;
 import edu.kit.kastel.sdq.artemis4j.i18n.FormatString;
 import edu.kit.kastel.sdq.artemis4j.i18n.TranslatableString;
 import org.jspecify.annotations.Nullable;
@@ -19,14 +28,17 @@ public final class MistakeType {
     private final FormatString buttonTexts;
     private final MistakeReportingState reporting;
     private final List<String> autograderProblemTypes;
+    private final Map<String, List<DeclarationSelector>> autograderExcludedPatterns;
     private final Highlight highlight;
 
-    static void createAndAddToGroup(MistakeTypeDTO dto, boolean shouldScore, RatingGroup ratingGroup) {
+    static void createAndAddToGroup(MistakeTypeDTO dto, boolean shouldScore, RatingGroup ratingGroup)
+            throws InvalidGradingConfigException {
         var mistakeType = new MistakeType(dto, shouldScore, ratingGroup);
         ratingGroup.addMistakeType(mistakeType);
     }
 
-    private MistakeType(MistakeTypeDTO dto, boolean shouldScore, RatingGroup ratingGroup) {
+    private MistakeType(MistakeTypeDTO dto, boolean shouldScore, RatingGroup ratingGroup)
+            throws InvalidGradingConfigException {
         this.id = dto.shortName();
         this.rule = dto.penaltyRule();
         this.ratingGroup = ratingGroup;
@@ -37,6 +49,13 @@ public final class MistakeType {
             this.autograderProblemTypes = dto.autograderProblemTypes();
         } else {
             this.autograderProblemTypes = List.of();
+        }
+        var excludedPatterns = dto.autograderExcludedPatterns();
+        this.autograderExcludedPatterns = excludedPatterns == null ? Map.of() : Map.copyOf(excludedPatterns);
+        if (!autograderProblemTypes.containsAll(autograderExcludedPatterns.keySet())) {
+            throw new InvalidGradingConfigException(
+                    "Autograder exclusions %s must be listed in autograderProblemTypes for mistake type '%s'"
+                            .formatted(autograderExcludedPatterns.keySet(), id));
         }
 
         if (shouldScore) {
@@ -105,6 +124,10 @@ public final class MistakeType {
         return Collections.unmodifiableList(autograderProblemTypes);
     }
 
+    public Map<String, List<DeclarationSelector>> getAutograderExcludedPatterns() {
+        return autograderExcludedPatterns;
+    }
+
     /**
      * Returns how the mistake type should be highlighted.
      *
@@ -162,5 +185,19 @@ public final class MistakeType {
             Map<String, String> additionalButtonTexts,
             Map<String, String> additionalMessages,
             @Nullable List<String> autograderProblemTypes,
+
+            @JsonSetter(contentNulls = Nulls.FAIL) @JsonDeserialize(contentUsing = DeclarationSelectors.class) @Nullable
+            Map<String, List<DeclarationSelector>> autograderExcludedPatterns,
+
             Highlight highlight) {}
+
+    private static final class DeclarationSelectors extends JsonDeserializer<List<DeclarationSelector>> {
+        @Override
+        public List<DeclarationSelector> deserialize(JsonParser parser, DeserializationContext context)
+                throws IOException {
+            return Arrays.stream(context.readValue(parser, String[].class))
+                    .map(DeclarationSelector::parse)
+                    .toList();
+        }
+    }
 }

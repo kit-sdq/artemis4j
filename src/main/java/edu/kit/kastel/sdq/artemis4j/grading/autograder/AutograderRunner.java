@@ -2,6 +2,9 @@
 package edu.kit.kastel.sdq.artemis4j.grading.autograder;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -10,7 +13,9 @@ import java.util.stream.Collectors;
 import de.firemage.autograder.api.AbstractCodePosition;
 import de.firemage.autograder.api.AbstractLinter;
 import de.firemage.autograder.api.AbstractProblem;
+import de.firemage.autograder.api.AbstractProblemType;
 import de.firemage.autograder.api.CheckConfiguration;
+import de.firemage.autograder.api.DeclarationSelector;
 import de.firemage.autograder.api.FailureInformation;
 import de.firemage.autograder.api.JavaVersion;
 import de.firemage.autograder.api.LinterException;
@@ -62,9 +67,17 @@ public final class AutograderRunner {
                 .flatMap(m -> m.getAutograderProblemTypes().stream().map(p -> Map.entry(p, m)))
                 .distinct()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        var checkConfiguration = CheckConfiguration.fromProblemTypes(problemTypesMap.keySet().stream()
-                .map(AutograderLoader::convertProblemType)
-                .toList());
+        var problemsToReport = new ArrayList<AbstractProblemType>();
+        var excludedPatterns = new HashMap<AbstractProblemType, List<DeclarationSelector>>();
+        for (var entry : problemTypesMap.entrySet()) {
+            var problemType = AutograderLoader.convertProblemType(entry.getKey());
+            problemsToReport.add(problemType);
+            var exclusions = entry.getValue().getAutograderExcludedPatterns().get(entry.getKey());
+            if (exclusions != null) {
+                excludedPatterns.put(problemType, exclusions);
+            }
+        }
+        var checkConfiguration = CheckConfiguration.fromProblemTypes(problemsToReport, excludedPatterns);
 
         try (var tempLocation = AutograderLoader.instantiateTempLocation()) {
             var autograderBuilder = AbstractLinter.builder(locale)
