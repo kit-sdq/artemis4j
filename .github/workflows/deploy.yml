@@ -8,7 +8,7 @@ on:
       - '**/src/**'
       - '**/pom.xml'
       - 'pom.xml'
-      
+
     # Publish `v1.2.3` tags as releases.
     tags:
       - v*
@@ -44,7 +44,7 @@ jobs:
         with:
           concurrent_skipping: 'same_content_newer'
           skip_after_successful_duplicate: 'true'
-          
+
   build:
     needs: pre_job
     if: ${{ needs.pre_job.outputs.should_skip != 'true' }}
@@ -76,20 +76,14 @@ jobs:
         java-version: ${{ steps.jve.outputs.java_major_version }}
         distribution: 'temurin'
 
-    # Maven 3.10 breaks snapshot deployment to Central (HTTP 401)
     - name: Set up Maven
       uses: stCarolas/setup-maven@v5
       with:
-        maven-version: 3.9.16
+        maven-version: 3.10.3
 
     - name: Maven Verify
       shell: bash
       run: mvn -U -B verify
-
-    - name: Set maven settings.xml
-      uses: whelk-io/maven-settings-xml-action@v22
-      with:
-        servers: '[{ "id": "central", "username": "${{ secrets.CENTRAL_USER }}", "password": "${{ secrets.CENTRAL_TOKEN }}" }]'
 
     - name: Import GPG key
       uses: crazy-max/ghaction-import-gpg@v7
@@ -98,4 +92,7 @@ jobs:
 
     - name: Publish Package
       shell: bash
-      run: mvn -DskipTests -P deployment -U -B deploy
+      env:
+        CENTRAL_USER: ${{ secrets.CENTRAL_USER }}
+        CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+      run: mvn --settings .github/maven-deploy-settings.xml -DskipTests -P deployment -U -B deploy
